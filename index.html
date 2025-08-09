@@ -2,191 +2,112 @@
 <html lang="ar">
 <head>
   <meta charset="UTF-8">
-  <title>📦 صيدلية نسرين</title>
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, updateDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-    import jsPDF from "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";
+  <title>قائمة الأدوية</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <style>
+    body { font-family: Arial; direction: rtl; background: #f9f9f9; padding: 20px; }
+    input, button { padding: 10px; margin-bottom: 10px; }
+    input { width: 300px; }
+    button { background: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; }
+    ul { list-style: none; padding: 0; }
+    li { background: #fff; margin-bottom: 10px; padding: 10px; border-radius: 5px; box-shadow: 0 0 5px #ccc; }
+    #totalPrice, #totalCount { font-weight: bold; margin-top: 10px; }
+  </style>
+</head>
+<body>
 
+  <h2>🔍 البحث عن دواء</h2>
+  <input type="text" id="searchInput" placeholder="اكتب اسم الدواء...">
+  <button id="exportBtn">📄 تصدير إلى PDF</button>
+  <div id="totalPrice"></div>
+  <div id="totalCount"></div>
+  <ul id="medList"></ul>
+
+  <script type="module">
+    // ✅ استيراد مكتبات Firebase
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    // ✅ إعدادات Firebase الخاصة بك
     const firebaseConfig = {
       apiKey: "AIzaSyBqQanOU6l3ES--fCtPWLGKPBiOHkGFxzo",
       authDomain: "sydalyat-nisreen.firebaseapp.com",
+      databaseURL: "https://sydalyat-nisreen-default-rtdb.firebaseio.com",
       projectId: "sydalyat-nisreen",
-      storageBucket: "sydalyat-nisreen.firebasestorage.app",
+      storageBucket: "sydalyat-nisreen.appspot.com",
       messagingSenderId: "973395542244",
       appId: "1:973395542244:web:34b7c9ce7cb8f9b395ecf1"
     };
 
+    // ✅ تهيئة التطبيق وقاعدة البيانات
     const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
+    const db = getDatabase(app);
 
-    document.getElementById("addBtn").onclick = async () => {
-      const name = document.getElementById("medName").value;
-      const price = document.getElementById("medPrice").value;
-      const category = document.getElementById("medCategory").value;
-      const expiry = document.getElementById("medExpiry").value;
-      if (name && price && category && expiry) {
-        await addDoc(collection(db, "medicines"), { name, price: parseFloat(price), category, expiry });
-        loadMedicines();
-      }
-    };
+    // ✅ عناصر الصفحة
+    const searchInput = document.getElementById("searchInput");
+    const medList = document.getElementById("medList");
+    const totalPrice = document.getElementById("totalPrice");
+    const totalCount = document.getElementById("totalCount");
+    const exportBtn = document.getElementById("exportBtn");
 
-    document.getElementById("searchInput").oninput = () => loadMedicines();
+    let currentMedicines = [];
 
-    document.getElementById("pdfBtn").onclick = async () => {
+    // ✅ تحميل الأدوية من Firebase
+    function loadMedicines() {
+      const searchText = searchInput.value.toLowerCase();
+      const medRef = ref(db, "medicines");
+
+      onValue(medRef, (snapshot) => {
+        medList.innerHTML = "";
+        let total = 0;
+        let count = 0;
+        currentMedicines = [];
+
+        snapshot.forEach((childSnapshot) => {
+          const data = childSnapshot.val();
+          if (data.name.toLowerCase().includes(searchText)) {
+            count++;
+            total += parseFloat(data.price || 0);
+            currentMedicines.push(data);
+
+            const li = document.createElement("li");
+            li.textContent = `💊 ${data.name} - 💰 ${data.price} ل.س`;
+            medList.appendChild(li);
+          }
+        });
+
+        totalPrice.textContent = `💰 إجمالي السعر: ${total.toFixed(2)} ل.س`;
+        totalCount.textContent = `📦 عدد الأدوية: ${count}`;
+      });
+    }
+
+    // ✅ أحداث التفاعل
+    searchInput.addEventListener("input", loadMedicines);
+    window.addEventListener("load", loadMedicines);
+
+    // ✅ تصدير إلى PDF
+    exportBtn.addEventListener("click", () => {
       const { jsPDF } = window.jspdf;
-      const docPDF = new jsPDF();
-      const querySnapshot = await getDocs(collection(db, "medicines"));
-      let y = 10;
-      querySnapshot.forEach((docSnap) => {
-        const data = docSnap.data();
-        docPDF.text(`${data.name} - ${data.category} - ${data.price} ل.س - انتهاء: ${data.expiry}`, 10, y);
+      const doc = new jsPDF();
+
+      doc.setFont("Arial");
+      doc.setFontSize(14);
+      doc.text("📋 قائمة الأدوية", 20, 20);
+
+      let y = 30;
+      currentMedicines.forEach((med, index) => {
+        doc.text(`${index + 1}- ${med.name} - ${med.price} ل.س`, 20, y);
         y += 10;
       });
-      docPDF.save("medicines.pdf");
-    };
 
-    async function loadMedicines() {
-      const list = document.getElementById("medList");
-      const alerts = document.getElementById("alerts");
-      const totalDisplay = document.getElementById("totalPrice");
-      list.innerHTML = "";
-      alerts.innerHTML = "";
-      let total = 0;
-      const today = new Date().toISOString().split("T")[0];
-      const searchText = document.getElementById("searchInput").value.toLowerCase();
-      const querySnapshot = await getDocs(collection(db, "medicines"));
+      y += 10;
+      doc.text(totalPrice.textContent, 20, y);
+      y += 10;
+      doc.text(totalCount.textContent, 20, y);
 
-      querySnapshot.forEach((docSnap) => {
-        const data = docSnap.data();
-        if (data.name.toLowerCase().includes(searchText)) {
-          total += parseFloat(data.price);
-          const item = document.createElement("li");
-          item.innerHTML = `
-            <strong>${data.name}</strong><br>
-            🧪 الاستخدام: ${data.category}<br>
-            💰 السعر: ${data.price} ل.س<br>
-            📅 انتهاء: ${data.expiry}
-          `;
-
-          const delBtn = document.createElement("button");
-          delBtn.textContent = "🗑️ حذف";
-          delBtn.onclick = async () => {
-            await deleteDoc(doc(db, "medicines", docSnap.id));
-            loadMedicines();
-          };
-
-          const editBtn = document.createElement("button");
-          editBtn.textContent = "✏️ تعديل";
-          editBtn.onclick = () => {
-            const newName = prompt("اسم جديد:", data.name);
-            const newPrice = prompt("سعر جديد:", data.price);
-            const newCategory = prompt("استخدام جديد:", data.category);
-            const newExpiry = prompt("تاريخ انتهاء جديد:", data.expiry);
-            if (newName && newPrice && newCategory && newExpiry) {
-              updateDoc(doc(db, "medicines", docSnap.id), {
-                name: newName,
-                price: parseFloat(newPrice),
-                category: newCategory,
-                expiry: newExpiry
-              }).then(loadMedicines);
-            }
-          };
-
-          item.appendChild(editBtn);
-          item.appendChild(delBtn);
-          list.appendChild(item);
-
-          if (data.expiry < today) {
-            const alertItem = document.createElement("div");
-            alertItem.textContent = `⚠️ ${data.name} انتهى بتاريخ ${data.expiry}`;
-            alerts.appendChild(alertItem);
-          }
-        }
-      });
-
-      totalDisplay.textContent = `💰 إجمالي السعر: ${total.toFixed(2)} ل.س`;
-    }
-
-    window.onload = loadMedicines;
+      doc.save("قائمة_الأدوية.pdf");
+    });
   </script>
-  <style>
-    body {
-      font-family: 'Segoe UI', sans-serif;
-      direction: rtl;
-      padding: 20px;
-      background: #f9f9f9;
-      color: #333;
-    }
-    h1 {
-      color: #00796b;
-      margin-bottom: 10px;
-    }
-    input, select, button {
-      margin: 5px;
-      padding: 10px;
-      font-size: 16px;
-      border-radius: 5px;
-      border: 1px solid #ccc;
-    }
-    button {
-      background: #00796b;
-      color: white;
-      border: none;
-      cursor: pointer;
-    }
-    button:hover {
-      background: #004d40;
-    }
-    ul {
-      list-style: none;
-      padding: 0;
-    }
-    li {
-      background: #e0f7fa;
-      margin: 10px 0;
-      padding: 15px;
-      border-radius: 8px;
-      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
-    }
-    .controls {
-      margin-bottom: 15px;
-    }
-    #alerts {
-      background: #fff3cd;
-      border: 1px solid #ffeeba;
-      padding: 10px;
-      border-radius: 5px;
-      margin-bottom: 15px;
-      color: #856404;
-    }
-    #totalPrice {
-      font-weight: bold;
-      margin: 10px 0;
-      color: #004d40;
-    }
-  </style>
-</head>
-<body>
-  <h1>📦 صيدلية نسرين</h1>
-  <div id="alerts"></div>
-  <div class="controls">
-    <input type="text" id="medName" placeholder="اسم الدواء">
-    <input type="number" id="medPrice" placeholder="السعر">
-    <select id="medCategory">
-      <option value="">اختر الاستخدام</option>
-      <option value="مسكن">مسكن</option>
-      <option value="مضاد حيوي">مضاد حيوي</option>
-      <option value="فيتامين">فيتامين</option>
-      <option value="مضاد التهاب">مضاد التهاب</option>
-      <option value="مهدئ">مهدئ</option>
-    </select>
-    <input type="date" id="medExpiry">
-    <button id="addBtn">➕ إضافة</button>
-  </div>
-  <input type="text" id="searchInput" placeholder="🔍 بحث عن دواء">
-  <button id="pdfBtn">📄 تصدير PDF</button>
-  <div id="totalPrice"></div>
-  <ul id="medList"></ul>
+
 </body>
 </html>
